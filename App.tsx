@@ -1,8 +1,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { GoogleGenAI, Type } from "@google/genai";
 import { Moon, Sparkles, MapPin, Loader2, Info, Zap, X, Send, Settings, User, Copy, Check, Volume2, VolumeX, Aperture, Calendar } from 'lucide-react';
 import { getMoonDate, calculateKin } from './calendarUtils';
+import { generateReading, generateSync } from './reading';
+import OracleBoardView from './OracleBoard';
 import { MOON_TOTEMS, DAY_QUALITIES, PLASMA_COLORS, DAY_NAMES, MOON_NAMES, GAP_KIN_NUMBERS, PLASMA_FREQUENCIES } from './constants';
 import { MoonDate, OracleReading, GalacticSignature } from './types';
 
@@ -226,119 +227,28 @@ Discover your frequency: ${window.location.href}`;
     }
   };
 
-  const consultOracle = async () => {
-    if (!moonDate) return;
-    setLoading(true);
+  const consultOracle = () => {
+    if (!moonDate || !todayKin) return;
     setError(null);
-    setReading(null);
-
-    try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      
-      // Construct Identity Context
-      const identityContext = galacticSignature 
-        ? `The user is a **${galacticSignature.fullTitle}** (Kin ${galacticSignature.kinNumber}). Solar Seal: ${galacticSignature.solarSeal}.`
-        : "The user is an uninitiated traveler (No Galactic Signature provided).";
-
-      // Construct Temporal Context
-      const timeContext = `
-        Today is the ${moonDate.moonName} Moon, Day ${moonDate.dayOfMonth}.
-        The Radial Plasma (Day Energy) is **${moonDate.dayName}**.
-        The Tone is ${DAY_QUALITIES[moonDate.dayOfWeekIndex]}.
-        ${moonDate.isDayOutOfTime ? "SPECIAL ALERT: It is the Day Out of Time (Zero Point)." : ""}
-        ${isGapDay ? "CRITICAL ALERT: Today is a GALACTIC ACTIVATION PORTAL (GAP) DAY. The veil is thin." : ""}
-      `;
-
-      const prompt = `
-        IDENTITY:
-        You are the VOICE OF THE TERMA (Hidden Treasure). You are a Galactic Mayan scribe speaking from the Holomind Perceiver.
-        Your tone is sovereign, ancient, and cryptic yet precise. You are NOT a life coach.
-        
-        VOCABULARY PROTOCOL:
-        Use terms like: Noosphere, Radial Plasma, Pulsar, Overtone, Synchronic Order, Holon, Zuvuya, Hunab Ku.
-        
-        INPUT DATA:
-        ${identityContext}
-        ${timeContext}
-        Location: ${userLocation}.
-
-        MISSION:
-        Generate a "Telepathic Synastry Reading" that triangulates the User's frequency with the Day's Radial Plasma.
-        ${isGapDay ? "SINCE THIS IS A GAP DAY, EMPHASIZE HIGH-INTENSITY TRANSMISSION AND DIMENSIONAL BLEED-THROUGH." : ""}
-
-        OUTPUT REQUIREMENTS:
-        1. THE BIOMASS (Body/Earth): Instructions for the physical holon. Do not give generic wellness advice. YOU MUST connect the advice to the specific action of the User's Solar Seal or the Day's Plasma (e.g. For Storm: "Discharge static," not "exercise". For Dragon: "Nurture the root," not "eat well").
-        2. THE NOOSPHERE (Mind/Spirit): The mental or spiritual frequency to tune into using the day's Tone.
-        3. THE TELEPATHIC INDEX (Archetype): A poetic, 3-5 word title for the user's specific frequency today.
-
-        RETURN JSON:
-        {
-          "biomass": "...",
-          "noosphere": "...",
-          "telepathicIndex": "..."
-        }
-      `;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              biomass: { type: Type.STRING },
-              noosphere: { type: Type.STRING },
-              telepathicIndex: { type: Type.STRING }
-            },
-            required: ["biomass", "noosphere", "telepathicIndex"]
-          }
-        }
-      });
-
-      if (response.text) {
-        setReading(JSON.parse(response.text));
-      }
-    } catch (err) {
-      console.error(err);
-      setError("The chronosphere is cloudy. Please try again later.");
-    } finally {
-      setLoading(false);
-    }
+    // Deterministic reading: computed from kin, moon and plasma.
+    // No API key in the browser, no external model, works offline.
+    setReading(generateReading({
+      todayKin,
+      personalKin: galacticSignature,
+      moonDate,
+      isGapDay
+    }));
   };
 
-  const handleTelepathicSync = async () => {
-    if (!intention.trim() || !moonDate) return;
-    setSyncLoading(true);
-    setSyncResult(null);
-
-    try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const prompt = `
-        The user is initiating a Telepathic Sync with the Noosphere.
-        Current 13-Moon Date: ${moonDate.moonName} Moon, Day ${moonDate.dayOfMonth} (${moonDate.dayName}).
-        Tone: ${DAY_QUALITIES[moonDate.dayOfWeekIndex]}.
-        User Intention: "${intention}".
-        ${galacticSignature ? `User Kin: ${galacticSignature.fullTitle}.` : ""}
-        ${isGapDay ? "Today is a GAP DAY. The portal is OPEN." : ""}
-        
-        Generate a single, potent, mystical sentence that weaves the user's intention into the specific energy of today. 
-        Style: Telepathic transmission, direct, slightly abstract but resonant. Use vocabulary like 'Pulsar', 'Wave', 'Signal'.
-      `;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: prompt,
-      });
-
-      if (response.text) {
-        setSyncResult(response.text);
-      }
-    } catch (err) {
-      setSyncResult("Transmission interrupted. The static of the old time frequency is too high.");
-    } finally {
-      setSyncLoading(false);
-    }
+  const handleTelepathicSync = () => {
+    if (!intention.trim() || !moonDate || !todayKin) return;
+    setSyncResult(generateSync({
+      intention,
+      todayKin,
+      personalKin: galacticSignature,
+      moonDate,
+      isGapDay
+    }));
   };
 
   // Render Radial Calendar for the Month
@@ -562,6 +472,14 @@ Discover your frequency: ${window.location.href}`;
               </div>
             </div>
           )}
+
+          {/* Fifth Force Oracle Boards */}
+          {todayKin && !todayKin.isLeapDay && (
+            <OracleBoardView title="Today's Oracle" destinyKin={todayKin.kinNumber} />
+          )}
+          {galacticSignature && !galacticSignature.isLeapDay && (
+            <OracleBoardView title="Your Oracle" destinyKin={galacticSignature.kinNumber} />
+          )}
         </section>
 
         {/* CENTER COLUMN: The Visual Dial */}
@@ -607,6 +525,11 @@ Discover your frequency: ${window.location.href}`;
              >
                {isPlaying ? <Volume2 className="w-6 h-6" /> : <VolumeX className="w-6 h-6" />}
                <span className="text-[10px] uppercase tracking-widest">Frequency</span>
+               <span className="text-[9px] text-white/30 normal-case tracking-normal">
+                 {moonDate.dayOfWeekIndex >= 0
+                   ? `${PLASMA_FREQUENCIES[moonDate.dayOfWeekIndex].base} Hz · Bryan's mapping`
+                   : "Bryan's mapping"}
+               </span>
              </button>
 
              <button 
@@ -851,7 +774,7 @@ Discover your frequency: ${window.location.href}`;
                   <section>
                     <h4 className="text-amber-400 font-heading text-lg mb-2">I. The Mission</h4>
                     <p>
-                      The 13-Moon Oracle is a digital artifact designed to shift consciousness from the artificial 12:60 frequency (the Gregorian Calendar and mechanical hour) to the harmonic 13:20 frequency (natural cycles). By aligning with the 13 Moons of 28 Days, we return to a standard of measure that is biological and cosmic, rather than purely administrative.
+                      The 13-Moon Oracle is a digital artifact designed to shift consciousness from the artificial 12:60 frequency (the Gregorian Calendar and mechanical hour) to the harmonic 13:20 frequency. By aligning with the 13 Moons of 28 Days, we practise a standard of measure that is rhythmic and human, rather than purely administrative. Honest framing: this is the Dreamspell system of José and Lloydine Argüelles — time as art. It is distinct from the traditional Maya day count kept by daykeepers, and its 28-day moons are a harmonic matrix, not the 29.5-day synodic lunar month. The power here is in the practice, not in pretending to be astronomy.
                     </p>
                   </section>
 
@@ -870,7 +793,7 @@ Discover your frequency: ${window.location.href}`;
                   <section>
                     <h4 className="text-amber-400 font-heading text-lg mb-2">III. The Synastry Engine</h4>
                     <p>
-                      The Oracle does not generate random advice. It utilizes a high-fidelity AI model to triangulate a unique energy reading based on three coordinates:
+                      The Oracle does not generate random advice, and it no longer calls an external AI model. The reading is deterministic — computed from three coordinates, the same true thing every time it is asked on the same day:
                     </p>
                     <ul className="list-disc pl-5 space-y-1 text-indigo-300">
                       <li><strong>Who:</strong> Your Galactic Signature (Kin).</li>
@@ -895,7 +818,7 @@ Discover your frequency: ${window.location.href}`;
                       The Oracle functions as a literal frequency tuner for the Noosphere:
                     </p>
                     <ul className="list-disc pl-5 space-y-1 text-indigo-300">
-                      <li><strong>Sonic:</strong> The audio engine generates binaural beats aligned to the day's Radial Plasma (e.g., 144Hz for Dali/Targeting).</li>
+                      <li><strong>Sonic:</strong> The audio engine generates binaural beats aligned to the day's Radial Plasma (e.g., 144Hz for Dali/Targeting). These frequencies are Bryan's chosen mapping — solfeggio-adjacent and reference tones matched to each plasma's quality — not traditional Dreamspell frequencies, which assign no Hz values.</li>
                       <li><strong>Visual:</strong> On Galactic Activation Portal (GAP) days, the interface exhibits high-intensity "glitch" artifacts, signaling the thinning of dimensional veils.</li>
                     </ul>
                   </section>
@@ -915,6 +838,9 @@ Discover your frequency: ${window.location.href}`;
       <footer className="relative z-10 py-4 text-center border-t border-white/5 w-full bg-black/20 backdrop-blur-md">
         <p className="text-[10px] text-white/40 uppercase tracking-[0.3em]">
           Time is Art &bull; 13:20 Frequency
+        </p>
+        <p className="text-[9px] text-white/25 mt-1 px-4">
+          Dreamspell 13:20 of José &amp; Lloydine Argüelles — time as art, distinct from the traditional Maya day count.
         </p>
       </footer>
     </div>

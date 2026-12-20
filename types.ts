@@ -32,5 +32,17 @@ export interface GalacticSignature {
   galacticTone: string;
   fullTitle: string;
   colorClass: string;
+  colorName: string;
+  sealIndex: number; // 0-19, -1 for Hunab Ku
+  toneIndex: number; // 0-12, -1 for Hunab Ku
   isLeapDay: boolean;
+}
+
+// The Fifth Force oracle: five kin in cross formation around a destiny kin.
+export interface OracleBoard {
+  destiny: GalacticSignature;
+  guide: GalacticSignature;    // above — same tone, same colour family
+  antipode: GalacticSignature; // left — challenge / strengthening
+  analog: GalacticSignature;   // right — support / twin ally
+  occult: GalacticSignature;   // below — hidden power
 }

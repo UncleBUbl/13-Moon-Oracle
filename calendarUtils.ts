@@ -1,6 +1,6 @@
 
-import { MoonDate, GalacticSignature } from './types';
-import { MOON_NAMES, DAY_NAMES, PLASMA_COLORS, PLASMA_BG_GRADIENTS, DAY_AFFIRMATIONS_SUFFIX, SOLAR_SEALS, GALACTIC_TONES, SEAL_COLORS } from './constants';
+import type { MoonDate, GalacticSignature, OracleBoard } from './types.ts';
+import { MOON_NAMES, DAY_NAMES, PLASMA_COLORS, PLASMA_BG_GRADIENTS, PLASMA_AFFIRMATIONS, SOLAR_SEALS, GALACTIC_TONES, SEAL_COLORS, SEAL_COLOR_NAMES } from './constants.ts';
 
 export function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
@@ -27,6 +27,9 @@ export function calculateKin(birthDate: Date): GalacticSignature {
       galacticTone: "0.0",
       fullTitle: "Galactic Pure Potential",
       colorClass: "text-emerald-400",
+      colorName: "Emerald",
+      sealIndex: -1,
+      toneIndex: -1,
       isLeapDay: true
     };
   }
@@ -80,26 +83,80 @@ export function calculateKin(birthDate: Date): GalacticSignature {
     rawKin += 260;
   }
 
-  const kinNumber = rawKin;
-  
-  // Solar Seal: (Kin - 1) % 20. Index 0-19.
-  const sealIndex = (kinNumber - 1) % 20;
-  const solarSeal = SOLAR_SEALS[sealIndex];
-  
-  // Galactic Tone: (Kin - 1) % 13. Index 0-12 maps to 1-13.
-  const toneIndex = (kinNumber - 1) % 13;
-  const galacticTone = GALACTIC_TONES[toneIndex];
-  
-  const colorClass = SEAL_COLORS[sealIndex];
+  return signatureFromKin(rawKin);
+}
 
+/**
+ * Build a full galactic signature from a kin number (1-260).
+ * Seal = (kin - 1) % 20, tone = (kin - 1) % 13. Colour comes from
+ * explicit SEAL_COLOR_NAMES data, never parsed out of a CSS class.
+ */
+export function signatureFromKin(kinNumber: number): GalacticSignature {
+  const kin = ((kinNumber - 1) % 260 + 260) % 260 + 1;
+  const sealIndex = (kin - 1) % 20;
+  const toneIndex = (kin - 1) % 13;
+  const solarSeal = SOLAR_SEALS[sealIndex];
+  const galacticTone = GALACTIC_TONES[toneIndex];
+  const colorName = SEAL_COLOR_NAMES[sealIndex];
   return {
-    kinNumber,
+    kinNumber: kin,
     solarSeal,
     galacticTone,
-    fullTitle: `${colorClass.replace('text-', '').split('-')[0].charAt(0).toUpperCase() + colorClass.replace('text-', '').split('-')[0].slice(1)} ${galacticTone} ${solarSeal}`,
-    colorClass,
+    fullTitle: `${colorName} ${galacticTone} ${solarSeal}`,
+    colorClass: SEAL_COLORS[sealIndex],
+    colorName,
+    sealIndex,
+    toneIndex,
     isLeapDay: false
   };
+}
+
+// Guide seal offset (in seals, mod 20) by tone number 1-13.
+// The guide always shares the destiny kin's tone and colour family:
+// tones 1/6/11 guide themselves; 2/7/12 -> +12; 3/8/13 -> +4;
+// 4/9 -> +16; 5/10 -> +8. Offsets are multiples of 4, which is what
+// keeps the guide inside the same colour family.
+const GUIDE_SEAL_OFFSET_BY_TONE: Record<number, number> = {
+  1: 0, 6: 0, 11: 0,
+  2: 12, 7: 12, 12: 12,
+  3: 4, 8: 4, 13: 4,
+  4: 16, 9: 16,
+  5: 8, 10: 8
+};
+
+/** Find the kin (1-260) with a given seal index (0-19) and tone index (0-12). */
+export function kinFromSealTone(sealIndex: number, toneIndex: number): number {
+  for (let kin = 1; kin <= 260; kin++) {
+    if ((kin - 1) % 20 === sealIndex && (kin - 1) % 13 === toneIndex) return kin;
+  }
+  throw new Error(`No kin for seal ${sealIndex}, tone ${toneIndex}`);
+}
+
+/**
+ * The Fifth Force oracle board for a destiny kin.
+ * - Antipode: kin + 130 (seal 10 away, same tone) — challenge.
+ * - Analog: same tone, seal numbers sum to 19 (Sun counts as 0) — support.
+ * - Occult: 261 - kin — hidden power.
+ * - Guide: same tone and colour, seal offset by tone — direction.
+ * Verified: Kin 17 -> guide 173, analog 82, antipode 147, occult 244.
+ */
+export function getOracleBoard(destinyKin: number): OracleBoard {
+  const destiny = signatureFromKin(destinyKin);
+  const toneNumber = destiny.toneIndex + 1;
+
+  const antipode = signatureFromKin(destiny.kinNumber + 130);
+  const occult = signatureFromKin(261 - destiny.kinNumber);
+
+  // Analog: seal numbers (1-20, Sun = 0) sum to 19.
+  const destinySealNumber = (destiny.sealIndex + 1) % 20;
+  const analogSealNumber = (19 - destinySealNumber + 20) % 20;
+  const analogSealIndex = (analogSealNumber + 19) % 20; // back to 0-19 index
+  const analog = signatureFromKin(kinFromSealTone(analogSealIndex, destiny.toneIndex));
+
+  const guideSealIndex = (destiny.sealIndex + GUIDE_SEAL_OFFSET_BY_TONE[toneNumber]) % 20;
+  const guide = signatureFromKin(kinFromSealTone(guideSealIndex, destiny.toneIndex));
+
+  return { destiny, guide, antipode, analog, occult };
 }
 
 export function getMoonDate(date: Date): MoonDate {
@@ -179,8 +236,7 @@ export function getMoonDate(date: Date): MoonDate {
   const dayOfWeekIndex = (dayOfMonth - 1) % 7; // 0-6
 
   const moonName = MOON_NAMES[moonIndex] || "Unknown";
-  const suffix = DAY_AFFIRMATIONS_SUFFIX[dayOfWeekIndex] || "align with the cosmos";
-  const affirmation = `I align with the ${moonName} Moon to ${suffix}.`;
+  const affirmation = PLASMA_AFFIRMATIONS[dayOfWeekIndex];
 
   return {
     gregorianDate: date,
